@@ -1426,22 +1426,22 @@ function saveAgendaData() {
         console.warn('Gagal menyimpan agenda ke localStorage:', err);
     }
 }
-
 async function postToSheets(action, data) {
-    if (!APPS_SCRIPT_URL.includes('/macros/s/')) return false;
-    try {
-        await fetch(APPS_SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action, data })
-        });
-        return true;
-    } catch (err) {
-        console.warn('Gagal mengirim ke Google Sheets:', err);
-        return false;
-    }
+  if (!APPS_SCRIPT_URL.includes('/macros/s/')) return false;
+  try {
+    const res = await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, data })
+    });
+    const json = await res.json();
+    return Boolean(json && json.ok);
+  } catch (err) {
+    console.warn('Gagal mengirim ke Google Sheets:', err);
+    return false;
+  }
 }
+
 
 async function syncAgendaFromSheets() {
     if (!APPS_SCRIPT_URL.includes('/macros/s/')) return;
