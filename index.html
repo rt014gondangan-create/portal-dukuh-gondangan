@@ -1402,25 +1402,115 @@
             modal.classList.remove('flex');
         }
 
-        function handleAddAgenda(e) {
-            e.preventDefault();
-            const date = document.getElementById('agenda-date').value;
-            const newItem = {
-                id: Date.now(),
-                title: document.getElementById('agenda-title').value.trim(),
-                date,
-                category: document.getElementById('agenda-category').value,
-                time: document.getElementById('agenda-time').value.trim(),
-                pic: document.getElementById('agenda-pic').value.trim() || 'Pengurus Dukuh',
-                location: document.getElementById('agenda-location').value.trim(),
-                desc: document.getElementById('agenda-desc').value.trim()
-            };
-            agendaData.push(newItem);
-            document.getElementById('add-agenda-form').reset();
-            closeAddAgendaModal();
-            jumpToAgenda(date);
-            showToast(`Agenda "${newItem.title}" berhasil ditambahkan.`);
+       // ================= SINKRONISASI AGENDA (LOCALSTORAGE + SHEETS) =================
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/GANTI_DEPLOYMENT_ID/exec';
+const AGENDA_STORAGE_KEY = 'gondangan_agenda_v1';
+
+function loadAgendaData() {
+    try {
+        const raw = localStorage.getItem(AGENDA_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+            agendaData = parsed;
         }
+    } catch (err) {
+        console.warn('Gagal memuat agenda dari localStorage:', err);
+    }
+}
+
+function saveAgendaData() {
+    try {
+        localStorage.setItem(AGENDA_STORAGE_KEY, JSON.stringify(agendaData));
+    } catch (err) {
+        console.warn('Gagal menyimpan agenda ke localStorage:', err);
+    }
+}
+
+async function postToSheets(action, data) {
+    if (!APPS_SCRIPT_URL.includes('/macros/s/')) return false;
+    try {
+        await fetch(APPS_SCRIPT_URL, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action, data })
+        });
+        return true;
+    } catch (err) {
+        console.warn('Gagal mengirim ke Google Sheets:', err);
+        return false;
+    }
+}
+
+async function syncAgendaFromSheets() {
+    if (!APPS_SCRIPT_URL.includes('/macros/s/')) return;
+    try {
+        const res = await fetch(`${APPS_SCRIPT_URL}?type=agenda`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!json || !json.ok || !Array.isArray(json.agenda) || json.agenda.length === 0) return;
+
+        const normalized = json.agenda
+            .filter(item => item && item.date && item.title)
+            .map((item, idx) => ({
+                id: Number(item.id) || (Date.now() + idx),
+                date: String(item.date).slice(0, 10),
+                title: String(item.title),
+                time: String(item.time || ''),
+                location: String(item.location || ''),
+                pic: String(item.pic || 'Pengurus Dukuh'),
+                category: String(item.category || 'Lingkungan'),
+                desc: String(item.desc || '')
+            }));
+
+        if (normalized.length > 0) {
+            agendaData = normalized;
+            saveAgendaData();
+            renderCalendar();
+        }
+    } catch (err) {
+        console.warn('Sinkronisasi agenda gagal, memakai cache lokal:', err);
+    }
+}
+
+async function handleAddAgenda(e) {
+    e.preventDefault();
+    const dateInput = document.getElementById('agenda-date');
+    const titleInput = document.getElementById('agenda-title');
+    const categoryInput = document.getElementById('agenda-category');
+    const timeInput = document.getElementById('agenda-time');
+    const picInput = document.getElementById('agenda-pic');
+    const locationInput = document.getElementById('agenda-location');
+    const descInput = document.getElementById('agenda-desc');
+    const formEl = document.getElementById('add-agenda-form');
+
+    const date = dateInput ? dateInput.value : selectedDateStr;
+    const newItem = {
+        id: Date.now(),
+        title: titleInput ? titleInput.value.trim() : '',
+        date,
+        category: categoryInput ? categoryInput.value : 'Lingkungan',
+        time: timeInput ? timeInput.value.trim() : '',
+        pic: (picInput && picInput.value.trim()) ? picInput.value.trim() : 'Pengurus Dukuh',
+        location: locationInput ? locationInput.value.trim() : '',
+        desc: descInput ? descInput.value.trim() : ''
+    };
+
+    agendaData.push(newItem);
+    saveAgendaData();
+
+    if (formEl) formEl.reset();
+    closeAddAgendaModal();
+    jumpToAgenda(date);
+
+    const sent = await postToSheets('agenda', newItem);
+    if (sent) {
+        showToast(`Agenda "${newItem.title}" tersimpan & disinkronkan.`);
+    } else {
+        showToast(`Agenda "${newItem.title}" tersimpan lokal di HP ini.`);
+    }
+}
 
         // ================= PANIC BUTTON =================
         let selectedEmergencyType = 'Kebakaran';
